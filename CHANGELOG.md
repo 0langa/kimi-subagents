@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.3
+
+### Fixed
+
+- **Restore left files the job had created on disk and stopped halfway.** Restoring a new file failed with `Path was not checkpointed` and skipped every later path in the request. Created files are now deleted, and all paths are checked before anything changes ([#1](https://github.com/0langa/kimi-subagents/issues/1), reported by mattabate).
+- **Simultaneous writes lost recovery records.** Parallel write approvals overwrote each other's manifest entries; they are now recorded one at a time.
+- **Restoring a binary file from the baseline commit corrupted it.** Content is now handled as bytes, with the line endings and Git LFS content a checkout would produce.
+- **Recovery used the wrong paths when the workspace was a repository subdirectory.** It missed uncommitted files and could restore the same-named file from the repository root.
+- **Jobs could not sign in with a kimi.ai account.** Kimi derives the name of its stored login from `oauth_host`, which the isolated config dropped, so every job failed with `Authentication required`.
+- **No job could start.** `assets/delegate-agents.md`, the rules file written into every isolated Kimi home, had been deleted in a cleanup. It is back.
+
+### Added
+
+- A live test that drives the installed Kimi binary with a scripted local model. It needs no Kimi plan and was run against Kimi Code 2.9.0.
+
+
 ## 0.3.2
 
 Two guard defects found by re-running the 0.3.1 verification jobs. Both fixes

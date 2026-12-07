@@ -7,7 +7,7 @@ import { JobManager } from "./job-manager.js";
 import { safeError } from "./redaction.js";
 import type { JobRecord, StartJobInput } from "./types.js";
 
-export const SERVER_VERSION = "0.3.2";
+export const SERVER_VERSION = "0.3.3";
 
 function result(value: unknown) {
   const structuredContent = { result: value };
@@ -165,7 +165,7 @@ export function createServer(manager = new JobManager()): { server: McpServer; m
   });
 
   server.registerTool("kimi_restore", {
-    description: "Restore selected checkpointed paths. Call only after user explicitly confirms exact phrase returned by workflow. Never restores whole workspace automatically.",
+    description: "Restore selected paths to their state before the job. A path the job created is deleted. If any requested path has no checkpoint, nothing changes. Call only after user explicitly confirms exact phrase returned by workflow. Never restores whole workspace automatically.",
     inputSchema: {
       jobId: z.string().uuid(),
       paths: z.array(z.string().min(1)).min(1).max(100),

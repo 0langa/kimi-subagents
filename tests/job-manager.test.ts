@@ -1,9 +1,10 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { AcpRunner } from "../src/acp-runner.js";
 import { JobManager } from "../src/job-manager.js";
 import { runFile } from "../src/process.js";
 import { RecordStore } from "../src/storage.js";
@@ -55,6 +56,24 @@ describe("job manager", () => {
     const finished = await waitFor(manager, started.id, (candidate) => candidate.status === "completed");
     expect(calls).toBe(2);
     expect(finished.retries).toBe(1);
+  });
+
+  it("restores away a file that an execute job created over ACP", async () => {
+    const prior = process.env.FAKE_ACP_MODE;
+    process.env.FAKE_ACP_MODE = "create";
+    try {
+      const { workspace, manager } = await fixture();
+      const created = path.join(workspace, "created", "by-kimi.txt");
+      const runner = new AcpRunner(manager.recovery, process.execPath, [path.resolve("tests/fixtures/fake-acp.mjs")]);
+      manager.runner.run = runner.run.bind(runner);
+      const started = await manager.start({ task: "create", jobType: "execute", workspace });
+      await waitFor(manager, started.id, (candidate) => candidate.status === "completed");
+      await access(created);
+      expect(await manager.restore(started.id, ["created/by-kimi.txt"], `RESTORE ${started.id}`)).toEqual(["created/by-kimi.txt"]);
+      await expect(access(created)).rejects.toThrow("ENOENT");
+    } finally {
+      if (prior === undefined) delete process.env.FAKE_ACP_MODE; else process.env.FAKE_ACP_MODE = prior;
+    }
   });
 
   it("marks stale running jobs failed during initialization", async () => {

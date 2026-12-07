@@ -88,7 +88,7 @@ The main agent remains responsible for reviewing every diff or delegated commit 
 
 An execute job checkpoints before Kimi starts. Git workspaces store a bundle of all refs, baseline commit and status, and copies of modified, untracked and non-disposable ignored files; further copies are taken before approved file mutations. Non-Git workspaces copy all non-disposable files. Dependency and build caches are excluded.
 
-Checkpoints are refused above 1 GiB or 100,000 files. `kimi_restore` restores only the selected checkpointed paths and requires the exact confirmation `RESTORE <job-id>`. No automatic whole-workspace overwrite occurs.
+Checkpoints are refused above 1 GiB or 100,000 files. `kimi_restore` restores only the selected checkpointed paths and requires the exact confirmation `RESTORE <job-id>`. A selected file that the job created with a file tool is deleted. Every path is checked first, so one without a checkpoint stops the restore before anything changes. Files created only by a shell command are not recorded and are refused as `Path was not checkpointed`. A clean or new file that a shell command changes before its first file-tool edit is backed up in that changed state, so restore returns that version. No automatic whole-workspace overwrite occurs.
 
 ## Authentication limitation
 

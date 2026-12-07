@@ -1,5 +1,7 @@
 import * as acp from "@agentclientprotocol/sdk";
 import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import process from "node:process";
 import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
@@ -23,6 +25,8 @@ function payloadFor(mode) {
       return { kind: "execute", title: "Bash", content: [approvalText("Running: rm fixture.txt")] };
     case "write":
       return { kind: "edit", title: "Write", content: [approvalText("Writing fixture.txt")] };
+    case "create":
+      return { kind: "edit", title: "Write", content: [approvalText("Writing created/by-kimi.txt")] };
     case "escape":
       return {
         kind: "edit",
@@ -43,9 +47,9 @@ const implementation = {
   initialize() {
     return { protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: { sessionCapabilities: { configOptions: {} } } };
   },
-  newSession() {
+  newSession(params) {
     const sessionId = randomUUID();
-    sessions.set(sessionId, { cancelled: false });
+    sessions.set(sessionId, { cancelled: false, cwd: params.cwd });
     return { sessionId, configOptions: [] };
   },
   setConfig() { return { configOptions: [] }; },
@@ -103,6 +107,10 @@ const implementation = {
       ]
     });
     const choice = permission.outcome.outcome === "selected" ? permission.outcome.optionId : "cancelled";
+    if (process.env.FAKE_ACP_MODE === "create" && choice === "approve_once") {
+      await mkdir(path.join(session.cwd, "created"), { recursive: true });
+      await writeFile(path.join(session.cwd, "created", "by-kimi.txt"), "created by kimi");
+    }
     await client.notify(acp.methods.client.session.update, {
       sessionId: params.sessionId,
       update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `permission:${choice}` } }
@@ -118,7 +126,7 @@ const implementation = {
 const stream = acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin));
 acp.agent({ name: "fake-kimi" })
   .onRequest(acp.methods.agent.initialize, () => implementation.initialize())
-  .onRequest(acp.methods.agent.session.new, () => implementation.newSession())
+  .onRequest(acp.methods.agent.session.new, (context) => implementation.newSession(context.params))
   .onRequest(acp.methods.agent.session.setConfigOption, () => implementation.setConfig())
   .onRequest(acp.methods.agent.session.prompt, (context) => implementation.prompt(context.params, context.client))
   .onNotification(acp.methods.agent.session.cancel, (context) => implementation.cancel(context.params))

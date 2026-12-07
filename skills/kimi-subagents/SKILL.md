@@ -69,7 +69,7 @@ Kimi reports no token usage over ACP, so `kimi_result` has no cost figures. If t
 
 GitHub push, PR, issue, release, merge and delete, plus permanent deletion outside the granted roots, remain main-agent-only. Never pass GitHub credentials or host MCP servers to Kimi. The main agent fetches private GitHub context and materializes only the needed local files.
 
-Execute jobs refuse dirty Git trees unless the user explicitly approves `allowDirty`. Checkpoint restore requires the user to confirm the exact phrase `RESTORE <job-id>`, then call `kimi_restore` for the selected paths only.
+Execute jobs refuse dirty Git trees unless the user explicitly approves `allowDirty`. Checkpoint restore requires the user to confirm the exact phrase `RESTORE <job-id>`, then call `kimi_restore` for the selected paths only. Restoring a file the job created deletes it, so tell the user which paths that applies to before they confirm.
 
 Accepted limitation: same-user Windows execution cannot guarantee protection from novel or obfuscated destructive commands. Main-agent review is mandatory.
 

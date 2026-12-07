@@ -14,6 +14,11 @@ export async function runFile(command: string, args: string[], cwd?: string, tim
   return { stdout: result.stdout, stderr: result.stderr };
 }
 
+// File contents must stay bytes: decoding them as UTF-8 corrupts binary files.
+export async function runFileBytes(command: string, args: string[], maxBuffer: number, timeout = 30_000): Promise<Buffer> {
+  return (await execFileAsync(command, args, { timeout, windowsHide: true, maxBuffer, encoding: "buffer" })).stdout;
+}
+
 // Some Git subcommands (diff --no-index, diff --exit-code) signal "there were
 // differences" with a non-zero exit while still writing the payload to stdout.
 export async function runFileCapture(command: string, args: string[], cwd?: string, timeout = 30_000): Promise<string> {
