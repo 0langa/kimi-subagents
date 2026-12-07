@@ -35426,6 +35426,9 @@ async function runFile(command, args, cwd, timeout = 3e4) {
   });
   return { stdout: result2.stdout, stderr: result2.stderr };
 }
+async function runFileBytes(command, args, maxBuffer, timeout = 3e4) {
+  return (await execFileAsync(command, args, { timeout, windowsHide: true, maxBuffer, encoding: "buffer" })).stdout;
+}
 async function runFileCapture(command, args, cwd, timeout = 3e4) {
   try {
     return (await runFile(command, args, cwd, timeout)).stdout;
@@ -35595,7 +35598,7 @@ var AcpRunner = class {
     const client2 = { requestPermission: () => ({ outcome: { outcome: "cancelled" } }), sessionUpdate: () => void 0 };
     const connection = new ClientSideConnection(() => client2, childStream(child));
     try {
-      const initialized = await connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "kimi-subagents", version: "0.3.2" } });
+      const initialized = await connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "kimi-subagents", version: "0.3.3" } });
       const session = await connection.newSession({ cwd: workspace, mcpServers: [] });
       result2.kimi.authenticated = true;
       result2.acp = { protocolVersion: initialized.protocolVersion, sessionCreated: Boolean(session.sessionId), capabilities: initialized.agentCapabilities };
@@ -35709,7 +35712,7 @@ var AcpRunner = class {
       const initialized = await connection.initialize({
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: { plan: {} },
-        clientInfo: { name: "kimi-subagents", version: "0.3.2" }
+        clientInfo: { name: "kimi-subagents", version: "0.3.3" }
       });
       const session = await connection.newSession({ cwd: input.workspace, additionalDirectories: input.additionalRoots ?? [], mcpServers: [] });
       sessionId = session.sessionId;
@@ -36017,7 +36020,7 @@ function safeConfig(raw) {
     "merge_all_available_skills = false",
     "extra_skill_dirs = []",
     allowed(managed, ["type", "api_key", "base_url"]),
-    allowed(oauth, ["storage", "key"]),
+    allowed(oauth, ["storage", "key", "oauth_host"]),
     ...models.map((block) => allowed(block, ["provider", "model", "max_context_size", "max_input_size", "capabilities", "display_name", "support_efforts", "default_effort"]))
   ];
   return `${output.join("\n\n")}
@@ -36081,7 +36084,7 @@ ${hooks}` : config2, { encoding: "utf8", mode: 384 });
 
 // src/recovery.ts
 import { createHash as createHash3 } from "node:crypto";
-import { copyFile, lstat, mkdir as mkdir3, readFile as readFile4, readdir, rm as rm3, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
+import { copyFile, lstat, mkdir as mkdir3, readFile as readFile4, readdir, realpath, rm as rm3, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
 import path6 from "node:path";
 var MAX_BYTES = 1024 ** 3;
 var MAX_FILES = 1e5;
@@ -36106,19 +36109,50 @@ async function walk(root, current = root) {
   return output;
 }
 function parseStatusPaths(raw) {
-  return raw.split("\0").filter(Boolean).flatMap((entry) => {
-    const value = entry.slice(3);
-    return value.includes(" -> ") ? value.split(" -> ").slice(-1) : [value];
-  });
+  const entries = raw.split("\0").filter(Boolean);
+  const paths = [];
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index];
+    paths.push(entry.slice(3));
+    if (/[RC]/.test(entry.slice(0, 2))) {
+      index += 1;
+      if (entries[index]) paths.push(entries[index]);
+    }
+  }
+  return paths;
+}
+async function lstatOrUndefined(target) {
+  try {
+    return await lstat(target);
+  } catch (error51) {
+    if (["ENOENT", "ENOTDIR"].includes(error51.code ?? "")) return void 0;
+    throw error51;
+  }
+}
+function baselineSpec(manifest, relative) {
+  return `${manifest.baselineHead}:./${relative}`;
+}
+async function inBaselineCommit(manifest, relative) {
+  if (!manifest.git || !manifest.baselineHead) return false;
+  try {
+    return (await gitOutput(manifest.workspace, ["cat-file", "-t", baselineSpec(manifest, relative)])).trim() === "blob";
+  } catch {
+    return false;
+  }
+}
+async function assertRealParentInside(workspace, target, relative) {
+  try {
+    normalizeRelative(await realpath(workspace), await realpath(path6.dirname(target)));
+  } catch (error51) {
+    throw new Error(`Refusing to remove a path that resolves outside the workspace: ${relative}`, { cause: error51 });
+  }
 }
 async function copyCandidate(workspace, recoveryRoot, relative, manifest) {
   if (disposable(relative)) return;
   const source = path6.resolve(workspace, relative);
   normalizeRelative(workspace, source);
-  let info;
-  try {
-    info = await lstat(source);
-  } catch {
+  const info = await lstatOrUndefined(source);
+  if (!info) {
     manifest.absent.push(relative.replaceAll("\\", "/"));
     return;
   }
@@ -36137,6 +36171,7 @@ var RecoveryManager = class {
     this.recoveryBase = recoveryBase;
   }
   recoveryBase;
+  backups = Promise.resolve();
   root(jobId) {
     return path6.join(this.recoveryBase, jobId);
   }
@@ -36152,8 +36187,9 @@ var RecoveryManager = class {
       let candidates = [];
       if (git) {
         manifest.baselineHead = await gitHead(workspace);
-        manifest.baselineStatus = await gitOutput(workspace, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
-        candidates.push(...parseStatusPaths(manifest.baselineStatus));
+        manifest.baselineStatus = await gitOutput(workspace, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."]);
+        const prefix = (await gitOutput(workspace, ["rev-parse", "--show-prefix"])).replace(/\r?\n$/, "");
+        candidates.push(...parseStatusPaths(manifest.baselineStatus).filter((entry) => entry.startsWith(prefix)).map((entry) => entry.slice(prefix.length)));
         const ignored = await gitOutput(workspace, ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"]);
         candidates.push(...ignored.split("\0").filter(Boolean));
         if (manifest.baselineHead) {
@@ -36178,7 +36214,14 @@ var RecoveryManager = class {
   async load(jobId) {
     return JSON.parse(await readFile4(this.manifestPath(jobId), "utf8"));
   }
+  // Kimi can request several writes at once; unserialised, each would overwrite
+  // the manifest entries of the others.
   async backupBeforeWrite(jobId, targets) {
+    const next = this.backups.catch(() => void 0).then(() => this.backupNow(jobId, targets));
+    this.backups = next;
+    return next;
+  }
+  async backupNow(jobId, targets) {
     if (targets.length === 0) return;
     let manifest;
     try {
@@ -36196,38 +36239,58 @@ var RecoveryManager = class {
         continue;
       }
       if (relative === "." || manifest.copied.includes(relative) || manifest.absent.includes(relative)) continue;
+      if (!await lstatOrUndefined(absolute) && await inBaselineCommit(manifest, relative)) continue;
       await copyCandidate(manifest.workspace, this.root(jobId), relative, manifest);
       touched = true;
     }
     if (touched) await writeFile2(this.manifestPath(jobId), `${JSON.stringify(manifest, null, 2)}
 `, { encoding: "utf8", mode: 384 });
   }
+  // Everything that can be refused is refused here, before any file changes.
+  async planRestore(manifest, relative) {
+    const target = path6.resolve(manifest.workspace, relative);
+    const current = await lstatOrUndefined(target);
+    if (manifest.copied.includes(relative)) {
+      const stored = path6.join(this.root(manifest.jobId), "files", ...relative.split("/"));
+      if (!await lstatOrUndefined(stored)) throw new Error(`Checkpoint copy is missing: ${relative}`);
+      if (current?.isDirectory()) throw new Error(`Path is now a directory: ${relative}`);
+      return { relative, target, stored };
+    }
+    if (manifest.absent.includes(relative)) {
+      if (current?.isDirectory()) throw new Error(`Path is now a directory: ${relative}`);
+      if (current) await assertRealParentInside(manifest.workspace, target, relative);
+      return { relative, target, remove: true };
+    }
+    if (!await inBaselineCommit(manifest, relative)) throw new Error(`Path was not checkpointed: ${relative}`);
+    if (current?.isDirectory()) throw new Error(`Path is now a directory: ${relative}`);
+    const content = await runFileBytes("git", ["-C", manifest.workspace, "cat-file", "--filters", baselineSpec(manifest, relative)], MAX_BYTES, 6e4);
+    return { relative, target, content };
+  }
+  // Paths the job created are removed; all others get their checkpointed content back.
   async restore(jobId, paths, confirmation) {
     if (confirmation !== `RESTORE ${jobId}`) throw new Error(`Explicit confirmation required: RESTORE ${jobId}`);
     const manifest = await this.load(jobId);
-    const restored = [];
-    for (const requested of paths) {
-      const target = path6.resolve(manifest.workspace, requested);
-      const relative = normalizeRelative(manifest.workspace, target);
-      const stored = path6.join(this.root(jobId), "files", ...relative.split("/"));
-      if (manifest.copied.includes(relative)) {
-        await mkdir3(path6.dirname(target), { recursive: true });
-        await copyFile(stored, target);
-      } else if (manifest.git && manifest.baselineHead) {
-        const spec = `${manifest.baselineHead}:${relative.replaceAll("\\", "/")}`;
-        try {
-          const { stdout } = await runFile("git", ["-C", manifest.workspace, "show", spec], void 0, 6e4);
-          await mkdir3(path6.dirname(target), { recursive: true });
-          await writeFile2(target, stdout, "utf8");
-        } catch {
-          throw new Error(`Path was not checkpointed: ${relative}`);
+    const requested = [...new Set(paths.map((entry) => normalizeRelative(manifest.workspace, path6.resolve(manifest.workspace, entry))))];
+    const steps = [];
+    for (const relative of requested) steps.push(await this.planRestore(manifest, relative));
+    const failures = [];
+    for (const step of [...steps.filter((entry) => entry.remove), ...steps.filter((entry) => !entry.remove)]) {
+      try {
+        if (step.remove) {
+          await rm3(step.target, { force: true });
+          continue;
         }
-      } else {
-        throw new Error(`Path was not checkpointed: ${relative}`);
+        await mkdir3(path6.dirname(step.target), { recursive: true });
+        if (step.stored) await copyFile(step.stored, step.target);
+        else await writeFile2(step.target, step.content);
+      } catch (error51) {
+        failures.push(`${step.relative} (${error51.code ?? String(error51)})`);
       }
-      restored.push(relative);
     }
-    return restored;
+    if (failures.length > 0) {
+      throw new Error(`Restored ${steps.length - failures.length} of ${steps.length} paths; failed: ${failures.join(", ")}`);
+    }
+    return requested;
   }
   static fingerprint(value) {
     return createHash3("sha256").update(value).digest("hex");
@@ -36797,7 +36860,7 @@ ${task}`
 };
 
 // src/server.ts
-var SERVER_VERSION = "0.3.2";
+var SERVER_VERSION = "0.3.3";
 function result(value) {
   const structuredContent = { result: value };
   return { content: [{ type: "text", text: JSON.stringify(structuredContent, null, 2) }], structuredContent };
@@ -36970,7 +37033,7 @@ function createServer(manager = new JobManager()) {
     }
   });
   server.registerTool("kimi_restore", {
-    description: "Restore selected checkpointed paths. Call only after user explicitly confirms exact phrase returned by workflow. Never restores whole workspace automatically.",
+    description: "Restore selected paths to their state before the job. A path the job created is deleted. If any requested path has no checkpoint, nothing changes. Call only after user explicitly confirms exact phrase returned by workflow. Never restores whole workspace automatically.",
     inputSchema: {
       jobId: external_exports.string().uuid(),
       paths: external_exports.array(external_exports.string().min(1)).min(1).max(100),

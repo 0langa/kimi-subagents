@@ -4,7 +4,7 @@ Windows-first Codex and Claude Code plugin that delegates suitable work to insta
 
 ## Status
 
-v0.3.2 development build. Production `0langas-plugins` marketplace is intentionally untouched. Distribution uses local `kimi-subagents-dev` catalog pinned to exact pushed Git SHA.
+v0.3.3 development build. Production `0langas-plugins` marketplace is intentionally untouched. Distribution uses local `kimi-subagents-dev` catalog pinned to exact pushed Git SHA.
 
 ## Requirements
 
@@ -107,7 +107,11 @@ npm run build
 npm run security:scan
 ```
 
-`npm test` is deterministic and never starts Kimi; its ACP fixtures are captured from live Kimi payloads. `npm run test:live` drives the installed Kimi binary through real jobs and asserts guard enforcement, skill isolation and MCP isolation. Run it after any change to the runtime, the guard or the isolation logic.
+`npm test` is deterministic and never starts Kimi; its ACP fixtures are captured from live Kimi payloads. `npm run test:live` drives the installed Kimi binary through real jobs and asserts guard enforcement, skill isolation and MCP isolation. Run it after any change to the runtime, the guard or the isolation logic. It needs a Kimi plan with Kimi Code access, except for the scripted-model suite, which answers the real binary from a local script and covers login lookup, the guard and restore:
+
+```powershell
+npx vitest run --config vitest.live.config.ts tests/live/scripted-model.test.ts
+```
 
 After installing, verify the installed copy rather than the source tree:
 
