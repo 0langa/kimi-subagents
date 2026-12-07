@@ -82,7 +82,7 @@ function safeConfig(raw: string): string {
     "merge_all_available_skills = false",
     "extra_skill_dirs = []",
     allowed(managed, ["type", "api_key", "base_url"]),
-    allowed(oauth, ["storage", "key"]),
+    allowed(oauth, ["storage", "key", "oauth_host"]),
     ...models.map((block) => allowed(block, ["provider", "model", "max_context_size", "max_input_size", "capabilities", "display_name", "support_efforts", "default_effort"]))
   ];
   return `${output.join("\n\n")}\n`;
