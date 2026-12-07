@@ -28,6 +28,7 @@ describe("isolated Kimi home", () => {
       '[providers."managed:kimi-code".oauth]',
       'storage = "file"',
       'key = "kimi-code"',
+      'oauth_host = "https://auth.example.invalid"',
       '[models."kimi-code/test"]',
       'provider = "managed:kimi-code"',
       'model = "test"',
@@ -41,6 +42,8 @@ describe("isolated Kimi home", () => {
     expect(await readFile(path.join(home, "credentials", "auth.json"), "utf8")).toBe("synthetic");
     const config = await readFile(path.join(home, "config.toml"), "utf8");
     expect(config).toContain('[models."kimi-code/test"]');
+    // Kimi derives the credential name from this host, so dropping it loses the login.
+    expect(config).toContain('oauth_host = "https://auth.example.invalid"');
     expect(config).not.toContain("hooks");
     expect(config).not.toContain("unsafe-hook");
     expect(config).toContain("merge_all_available_skills = false");
